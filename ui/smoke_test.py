@@ -8,12 +8,13 @@ then walks sample 4's approval card (approve -> continue, reset, reject
 """
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
 from patchright.async_api import async_playwright
 
-UI = Path("/home/hatch/workspace/goals/forgehacks-december-2026/guardrail-demo/ui/index.html")
+UI = Path(__file__).resolve().parent / "index.html"
 failures = []
 
 
@@ -25,8 +26,8 @@ def check(name, cond, extra=""):
 
 async def main():
     async with async_playwright() as pw:
-        exe = "/home/hatch/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell"
-        browser = await pw.chromium.launch(executable_path=exe)
+        exe = os.environ.get("CHROMIUM_EXECUTABLE")
+        browser = await pw.chromium.launch(executable_path=exe) if exe else await pw.chromium.launch()
         page = await browser.new_page()
         errors = []
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
