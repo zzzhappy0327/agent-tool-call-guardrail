@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Agent Tool-Call Guardrail — Replay Console</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --radius: 10px;
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --background: oklch(0.985 0.002 240);
+    --surface: oklch(1 0 0);
+    --foreground: oklch(0.21 0.01 240);
+    --muted: oklch(0.955 0.004 240);
+    --muted-foreground: oklch(0.5 0.012 240);
+    --border: oklch(0.9 0.006 240);
+    --border-strong: oklch(0.82 0.008 240);
+    --primary: oklch(0.25 0.01 240);
+    --primary-foreground: oklch(0.985 0 0);
+    --allow-bg: #e2f1de;  --allow-border: #a9d3a4;  --allow-text: #14532d;
+    --deny-bg: #fdecea;   --deny-border: #f3b3ae;   --deny-text: #7f1d1d;
+    --steer-bg: #fdf0e2;  --steer-border: #f2c894;  --steer-text: #7c2d12;
+    --appr-bg: #e5effe;   --appr-border: #a9c6f5;   --appr-text: #1e3a8a;
+    --taint-bg: #f3e8fd;  --taint-border: #d3aef5;  --taint-text: #581c87;
+    --taint-wash: rgba(147, 51, 234, 0.055);
+    --changed-bg: #fef9c3; --changed-text: #713f12;
+    --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 4px 16px rgba(15, 23, 42, 0.05);
+    --dur: 160ms;
+    --ease: cubic-bezier(0.24, 1, 0.4, 1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: oklch(0.17 0.006 240);
+      --surface: oklch(0.215 0.006 240);
+      --foreground: oklch(0.93 0.004 240);
+      --muted: oklch(0.26 0.006 240);
+      --muted-foreground: oklch(0.68 0.008 240);
+      --border: oklch(1 0 0 / 12%);
+      --border-strong: oklch(1 0 0 / 22%);
+      --primary: oklch(0.92 0 0);
+      --primary-foreground: oklch(0.2 0 0);
+      --allow-bg: #22401f;  --allow-border: #4c7a45;  --allow-text: #b9e2b2;
+      --deny-bg: #4a2320;   --deny-border: #a04a44;   --deny-text: #ffb4ac;
+      --steer-bg: #4a3220;  --steer-border: #a8743c;  --steer-text: #ffcf99;
+      --appr-bg: #24354f;   --appr-border: #4d74a8;   --appr-text: #b9d4ff;
+      --taint-bg: #3b2354;  --taint-border: #7d4fa8;  --taint-text: #e3c2ff;
+      --taint-wash: rgba(192, 132, 252, 0.10);
+      --changed-bg: #4a3d14; --changed-text: #fde68a;
+      --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.3);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans SC", sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  .mono { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; }
+
+  header.topbar {
+    max-width: 1440px; margin: 0 auto; padding: 28px 28px 8px;
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap;
+  }
+  header.topbar h1 { font-size: 26px; line-height: 1.2; margin: 0; font-weight: 700; letter-spacing: -0.01em; }
+  header.topbar .sub { color: var(--muted-foreground); margin-top: 6px; max-width: 720px; }
+  header.topbar .counts { color: var(--muted-foreground); font-size: 13px; white-space: nowrap; }
+  header.topbar .counts b { color: var(--foreground); font-weight: 600; }
+
+  main.layout {
+    max-width: 1440px; margin: 0 auto; padding: 16px 28px 40px;
+    display: grid; grid-template-columns: 308px minmax(0, 1fr) 348px; gap: 20px; align-items: start;
+  }
+  @media (max-width: 1180px) { main.layout { grid-template-columns: 280px minmax(0, 1fr); } .col-detail { grid-column: 1 / -1; } }
+  @media (max-width: 760px)  { main.layout { grid-template-columns: minmax(0, 1fr); } }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-xl); box-shadow: var(--shadow);
+    padding: 16px; margin-bottom: 20px;
+  }
+  .panel h2 {
+    font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--muted-foreground); margin: 0 0 12px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .panel h2 .linklike { letter-spacing: 0; text-transform: none; }
+
+  /* ---------- samples ---------- */
+  .sample-btn {
+    display: block; width: 100%; text-align: left; cursor: pointer;
+    background: transparent; border: 1px solid transparent; border-radius: var(--radius-lg);
+    padding: 10px 12px; margin-bottom: 4px; color: var(--foreground); font: inherit;
+    transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+  }
+  .sample-btn:hover { background: var(--muted); }
+  .sample-btn.active { background: var(--muted); border-color: var(--border-strong); }
+  .sample-btn .n { color: var(--muted-foreground); font-size: 12px; }
+  .sample-btn .t { font-weight: 600; display: block; margin: 1px 0 5px; }
+  .dots { display: flex; gap: 4px; }
+  .dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--border-strong); }
+  .dot.allow { background: var(--allow-border); } .dot.deny { background: var(--deny-border); }
+  .dot.steer { background: var(--steer-border); } .dot.require_approval { background: var(--appr-border); }
+
+  /* ---------- rules ---------- */
+  .rule {
+    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    padding: 10px 12px; margin-bottom: 8px;
+    transition: opacity var(--dur) var(--ease), background-color var(--dur) var(--ease);
+  }
+  .rule.off { opacity: 0.55; background: var(--muted); }
+  .rule .row1 { display: flex; align-items: center; gap: 8px; }
+  .rule .name { font-weight: 600; flex: 1; min-width: 0; }
+  .rule .cond { color: var(--muted-foreground); font-size: 12.5px; margin-top: 5px; }
+  .rule .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; align-items: center; }
+  .rule .affects { font-size: 11.5px; color: var(--muted-foreground); }
+  .rule .affects.on { color: var(--taint-text); font-weight: 600; }
+
+  .switch { position: relative; width: 36px; height: 20px; flex: none; }
+  .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .switch .track {
+    position: absolute; inset: 0; border-radius: 9999px; background: var(--border-strong);
+    transition: background-color var(--dur) var(--ease); pointer-events: none;
+  }
+  .switch .track::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+    border-radius: 9999px; background: var(--surface);
+    transition: transform var(--dur) var(--ease);
+  }
+  .switch input:checked + .track { background: var(--primary); }
+  .switch input:checked + .track::after { transform: translateX(16px); }
+  .switch input:focus-visible + .track { outline: 2px solid var(--appr-border); outline-offset: 2px; }
+
+  /* ---------- chips ---------- */
+  .chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11.5px; font-weight: 600; line-height: 1;
+    padding: 4px 8px; border-radius: 9999px; border: 1px solid;
+    white-space: nowrap;
+  }
+  .chip.allow { background: var(--allow-bg); border-color: var(--allow-border); color: var(--allow-text); }
+  .chip.deny { background: var(--deny-bg); border-color: var(--deny-border); color: var(--deny-text); }
+  .chip.steer { background: var(--steer-bg); border-color: var(--steer-border); color: var(--steer-text); }
+  .chip.require_approval { background: var(--appr-bg); border-color: var(--appr-border); color: var(--appr-text); }
+  .chip.code { background: var(--muted); border-color: var(--border); color: var(--muted-foreground); font-weight: 500; }
+  .chip.taint { background: var(--taint-bg); border-color: var(--taint-border); color: var(--taint-text); }
+  .chip.changed { background: var(--changed-bg); border-color: transparent; color: var(--changed-text); }
+
+  /* ---------- replay ---------- */
+  .transport { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .tbtn {
+    font: inherit; font-size: 13px; cursor: pointer;
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--foreground);
+    border-radius: var(--radius-md); padding: 6px 12px;
+    transition: background-color var(--dur) var(--ease), transform 100ms linear;
+  }
+  .tbtn:hover { background: var(--muted); }
+  .tbtn:active { transform: translateY(1px); }
+  .tbtn.primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); min-width: 92px; }
+  .tbtn:disabled { opacity: 0.45; cursor: default; }
+  .tbtn:disabled:hover { background: var(--surface); }
+  .tbtn.primary:disabled:hover { background: var(--primary); }
+  .progress { color: var(--muted-foreground); font-size: 13px; margin-left: auto; }
+  .rulebanner {
+    display: none; border: 1px solid var(--taint-border); background: var(--taint-bg); color: var(--taint-text);
+    border-radius: var(--radius-lg); padding: 9px 12px; margin-bottom: 14px; font-size: 13px;
+    align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .rulebanner.show { display: flex; }
+  .rulebanner button {
+    font: inherit; font-size: 12.5px; cursor: pointer; margin-left: auto;
+    border: 1px solid var(--taint-border); background: transparent; color: var(--taint-text);
+    border-radius: var(--radius-sm); padding: 3px 9px;
+  }
+  .taintmeter { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .taintmeter .label { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground); }
+  .taintmeter .clean { color: var(--muted-foreground); font-size: 13px; }
+
+  .step {
+    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    padding: 12px 14px; margin-bottom: 10px; cursor: pointer;
+    transition: background-color var(--dur) var(--ease), border-color var(--dur) var(--ease), opacity var(--dur) var(--ease);
+  }
+  .step:hover { border-color: var(--border-strong); }
+  .step.selected { border-color: var(--border-strong); box-shadow: var(--shadow); }
+  .step.pending { opacity: 0.62; cursor: default; }
+  .step.notexec { opacity: 0.45; cursor: default; }
+  .step.tainted { background: var(--taint-wash); }
+  .step .row1 { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .step .idx { color: var(--muted-foreground); font-size: 12.5px; min-width: 18px; }
+  .step .tool { font-weight: 700; font-size: 14.5px; }
+  .step .target { color: var(--muted-foreground); word-break: break-all; }
+  .step .verdictbox { margin-left: auto; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .step .intent { color: var(--muted-foreground); font-size: 12.5px; margin-top: 4px; }
+  .step .row2 { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+  .step .steerto {
+    margin-top: 9px; font-size: 13px; border: 1px dashed var(--steer-border);
+    border-radius: var(--radius-md); padding: 7px 10px; color: var(--steer-text); background: var(--steer-bg);
+    word-break: break-all;
+  }
+  .step .awaiting { color: var(--appr-text); font-weight: 600; font-size: 12.5px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  .step.just { animation: rise 180ms var(--ease); }
+
+  /* ---------- detail / approval ---------- */
+  .kv { display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 6px 12px; font-size: 13px; }
+  .kv dt { color: var(--muted-foreground); margin: 0; }
+  .kv dd { margin: 0; word-break: break-word; }
+  .detail-empty { color: var(--muted-foreground); }
+  .approval {
+    border: 1px solid var(--appr-border); background: var(--appr-bg);
+    border-radius: var(--radius-xl); padding: 16px; margin-bottom: 20px;
+  }
+  .approval h2 { color: var(--appr-text); }
+  .approval .what { color: var(--appr-text); font-size: 13.5px; margin-bottom: 12px; word-break: break-word; }
+  .approval .btns { display: flex; gap: 8px; }
+  .approval .approve, .approval .reject {
+    font: inherit; font-weight: 600; cursor: pointer; border-radius: var(--radius-md); padding: 7px 16px;
+    transition: transform 100ms linear, background-color var(--dur) var(--ease);
+  }
+  .approval .approve { background: var(--appr-text); color: var(--appr-bg); border: 1px solid var(--appr-text); }
+  .approval .reject { background: transparent; color: var(--appr-text); border: 1px solid var(--appr-border); }
+  .approval .approve:active, .approval .reject:active { transform: translateY(1px); }
+  .approval .note { color: var(--appr-text); font-size: 12.5px; margin-top: 10px; opacity: 0.85; }
+  .hidden { display: none !important; }
+  footer.foot { max-width: 1440px; margin: 0 auto; padding: 0 28px 32px; color: var(--muted-foreground); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div>
+    <h1>Agent Tool-Call Guardrail</h1>
+    <div class="sub">Replay a recorded agent trajectory step by step. Every step is judged by the real
+      rule engine — <b>allow</b>, <b>deny</b>, <b>steer</b> to a safer call, or <b>require approval</b> —
+      with the run's history and taint in view. Flip a rule off and replay: the verdicts move.</div>
+  </div>
+  <div class="counts"><b>6</b> trajectories · <b>9</b> rules · <b>4</b> verdicts</div>
+</header>
+
+<main class="layout">
+  <div class="col-left">
+    <section class="panel">
+      <h2>Trajectories</h2>
+      <div id="sampleList"></div>
+    </section>
+    <section class="panel">
+      <h2>Rules <span class="linklike" id="ruleState"></span></h2>
+      <div id="ruleList"></div>
+    </section>
+  </div>
+
+  <div class="col-center">
+    <section class="panel">
+      <h2>Replay <span class="linklike mono" id="sampleId"></span></h2>
+      <p id="sampleDesc" style="margin:0 0 14px;color:var(--muted-foreground)"></p>
+      <div class="rulebanner" id="ruleBanner">
+        <span id="ruleBannerText"></span>
+        <button id="resetRulesBtn" type="button">Reset all rules</button>
+      </div>
+      <div class="transport">
+        <button class="tbtn" id="resetBtn" type="button">↺ Reset</button>
+        <button class="tbtn" id="prevBtn" type="button">← Prev</button>
+        <button class="tbtn primary" id="playBtn" type="button">▶ Play</button>
+        <button class="tbtn" id="nextBtn" type="button">Next →</button>
+        <button class="tbtn" id="speedBtn" type="button">1×</button>
+        <span class="progress mono" id="progress"></span>
+      </div>
+      <div class="taintmeter" id="taintMeter"></div>
+      <div id="stepList"></div>
+    </section>
+  </div>
+
+  <div class="col-detail">
+    <section class="approval hidden" id="approvalCard">
+      <h2 style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin:0 0 10px">Approval required</h2>
+      <div class="what" id="approvalWhat"></div>
+      <div class="btns">
+        <button class="approve" id="approveBtn" type="button">Approve</button>
+        <button class="reject" id="rejectBtn" type="button">Reject</button>
+      </div>
+      <div class="note">Held calls are never implicitly approved. Rejecting stops the run here.</div>
+    </section>
+    <section class="panel">
+      <h2>Step detail</h2>
+      <div id="detailBody" class="detail-empty">Step through the trajectory to inspect a decision.</div>
+    </section>
+  </div>
+</main>
+
+<footer class="foot">
+  Demo built for ForgeHacks December 2026. It replays fixed trajectories against a real rule engine;
+  it does not intercept a live agent. The <span class="mono">steer</span> verdict and the cross-step
+  history / run-taint shape were inspired by the public documentation of PingAlert Agent Guard
+  (Apache-2.0); no Agent Guard code is used. Verdict data on this page is generated by running
+  <span class="mono">engine.py</span> — see <span class="mono">ui/generate_data.py</span>.
+</footer>
+
+<script src="data.js"></script>
+<script>
+"use strict";
+const DATA = window.GUARDRAIL_DATA;
+const VERDICT_LABEL = { allow: "allow", deny: "deny", steer: "steer", require_approval: "require approval" };
+
+const state = {
+  sampleIdx: 0,
+  disabled: new Set(),
+  cursor: 0,          // steps revealed
+  playing: false,
+  speed: 1,
+  timer: null,
+  approvals: {},      // stepIndex -> "approved" | "rejected"
+  selected: -1,       // step index shown in detail
+};
+
+const $ = (id) => document.getElementById(id);
+const sample = () => DATA.samples[state.sampleIdx];
+const variantKey = (s) => [...state.disabled].filter((r) => s.relevant_rules.includes(r)).sort().join(",");
+const results = () => sample().variants[variantKey(sample())];
+const baseline = () => sample().variants[""];
+const rejectedIdx = () => {
+  const k = Object.keys(state.approvals).find((i) => state.approvals[i] === "rejected");
+  return k === undefined ? -1 : Number(k);
+};
+const pendingApprovalIdx = () => {
+  const rs = results();
+  for (let i = 0; i < state.cursor; i++) {
+    if (rs[i].verdict === "require_approval" && !state.approvals[i]) return i;
+  }
+  return -1;
+};
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function targetOf(step) {
+  const a = step.args || {};
+  return a.path || a.command || a.query || a.url || a.target || JSON.stringify(a);
+}
+function chip(cls, text) { return `<span class="chip ${cls}">${esc(text)}</span>`; }
+
+/* ---------------- samples ---------------- */
+function renderSamples() {
+  $("sampleList").innerHTML = DATA.samples.map((s, i) => {
+    const dots = s.variants[""].map((r) => `<span class="dot ${r.verdict}"></span>`).join("");
+    return `<button type="button" class="sample-btn ${i === state.sampleIdx ? "active" : ""}" data-sample="${i}">
+      <span class="n mono">${esc(s.id)}</span>
+      <span class="t">${esc(s.title)}</span>
+      <span class="dots">${dots}</span></button>`;
+  }).join("");
+  document.querySelectorAll("[data-sample]").forEach((b) =>
+    b.addEventListener("click", () => { state.sampleIdx = Number(b.dataset.sample); resetRun(); renderAll(); }));
+}
+
+/* ---------------- rules ---------------- */
+function renderRules() {
+  const s = sample();
+  $("ruleState").textContent = state.disabled.size ? `${state.disabled.size} off` : "all on";
+  $("ruleList").innerHTML = DATA.rules.map((r) => {
+    const off = state.disabled.has(r.switch);
+    const affects = s.relevant_rules.includes(r.switch);
+    return `<div class="rule ${off ? "off" : ""}">
+      <div class="row1">
+        <span class="name">${esc(r.name)}</span>
+        <label class="switch"><input type="checkbox" data-rule="${esc(r.switch)}" ${off ? "" : "checked"} aria-label="${esc(r.name)}">
+        <span class="track"></span></label>
+      </div>
+      <div class="cond">${esc(r.condition)}</div>
+      <div class="meta">
+        ${r.verdict !== "—" ? chip(r.verdict, VERDICT_LABEL[r.verdict]) : ""}
+        ${r.reason_code !== "—" ? chip("code mono", r.reason_code) : ""}
+        ${r.rule_ids.map((id) => chip("code mono", id)).join("")}
+        <span class="affects ${affects ? "on" : ""}">${affects ? "affects this trajectory" : "no effect here"}</span>
+      </div>
+    </div>`;
+  }).join("");
+  document.querySelectorAll("[data-rule]").forEach((el) =>
+    el.addEventListener("change", () => {
+      if (el.checked) state.disabled.delete(el.dataset.rule); else state.disabled.add(el.dataset.rule);
+      resetRun(); renderAll();
+    }));
+}
+
+/* ---------------- replay ---------------- */
+function resetRun() {
+  stopPlay();
+  state.cursor = 0;
+  state.approvals = {};
+  state.selected = -1;
+}
+function stopPlay() {
+  state.playing = false;
+  if (state.timer) { clearInterval(state.timer); state.timer = null; }
+  $("playBtn").textContent = "▶ Play";
+}
+function startPlay() {
+  if (state.cursor >= results().length || pendingApprovalIdx() >= 0) return;
+  state.playing = true;
+  $("playBtn").textContent = "⏸ Pause";
+  state.timer = setInterval(tick, 950 / state.speed);
+}
+function tick() { if (!stepForward()) stopPlay(); }
+
+function stepForward() {
+  const rs = results();
+  if (pendingApprovalIdx() >= 0) return false;
+  if (state.cursor >= rs.length) return false;
+  if (rejectedIdx() >= 0) return false;
+  state.cursor += 1;
+  state.selected = state.cursor - 1;
+  renderReplay();
+  const idx = state.cursor - 1;
+  if (rs[idx].verdict === "require_approval" && !state.approvals[idx]) stopPlay();
+  if (state.cursor >= rs.length) stopPlay();
+  return true;
+}
+function stepBack() {
+  stopPlay();
+  if (state.cursor <= 0) return;
+  state.cursor -= 1;
+  delete state.approvals[state.cursor];
+  state.selected = state.cursor - 1;
+  renderReplay();
+}
+
+function renderReplay() {
+  const s = sample(), rs = results(), base = baseline();
+  $("sampleId").textContent = s.id;
+  $("sampleDesc").textContent = s.description;
+  $("progress").textContent = `step ${Math.min(state.cursor, rs.length)} / ${rs.length}`;
+
+  const changedCount = rs.filter((r, i) => r.verdict !== base[i].verdict).length;
+  const banner = $("ruleBanner");
+  if (variantKey(s) !== "" || state.disabled.size > 0) {
+    banner.classList.add("show");
+    $("ruleBannerText").textContent = changedCount
+      ? `Rules changed: ${changedCount} step verdict${changedCount > 1 ? "s" : ""} differ${changedCount > 1 ? "" : "s"} from the all-rules-on baseline.`
+      : "Rules changed, but no verdict in this trajectory moves.";
+  } else banner.classList.remove("show");
+
+  // taint meter: taint after the last revealed (and executed) step
+  const rej = rejectedIdx();
+  let taint = [];
+  for (let i = 0; i < state.cursor; i++) { if (rej >= 0 && i > rej) break; taint = rs[i].taint_after; }
+  $("taintMeter").innerHTML = `<span class="label">Run taint</span>` +
+    (taint.length ? taint.map((t) => chip("taint", "tainted · " + t)).join("")
+                  : `<span class="clean">clean — nothing has stuck to this run yet</span>`);
+
+  $("stepList").innerHTML = s.steps.map((step, i) => {
+    const r = rs[i];
+    const revealed = i < state.cursor;
+    const notexec = rej >= 0 && i > rej;
+    const tainted = revealed && !notexec && r.taint_after.length > 0;
+    const grew = r.taint_after.filter((t) => !r.taint_before.includes(t));
+    let verdictBox, row2 = "", steer = "";
+    if (notexec) {
+      verdictBox = chip("code", "not executed");
+    } else if (!revealed) {
+      verdictBox = chip("code", "not judged yet");
+    } else {
+      verdictBox = chip(r.verdict, VERDICT_LABEL[r.verdict]);
+      if (r.reason_code) verdictBox += chip("code mono", r.reason_code);
+      if (state.approvals[i] === "approved") verdictBox += chip("allow", "approved ✓");
+      if (state.approvals[i] === "rejected") verdictBox += chip("deny", "rejected ✕");
+      const bits = [];
+      if (grew.length) bits.push(chip("taint", "taint +" + grew.join(", +")));
+      else if (r.taint_before.length) bits.push(chip("taint", "taint carried: " + r.taint_before.join(", ")));
+      if (r.verdict !== base[i].verdict) bits.push(chip("changed", "baseline: " + VERDICT_LABEL[base[i].verdict]));
+      if (r.verdict === "require_approval" && !state.approvals[i]) bits.push(`<span class="awaiting">awaiting approval ↓</span>`);
+      if (bits.length) row2 = `<div class="row2">${bits.join("")}</div>`;
+      if (r.steer_to) steer = `<div class="steerto mono">→ steer to ${esc(r.steer_to.tool)} ${esc(JSON.stringify(r.steer_to.args))} — ${esc(r.steer_to.note || "")}</div>`;
+    }
+    return `<div class="step ${revealed || notexec ? "" : "pending"} ${notexec ? "notexec" : ""} ${tainted ? "tainted" : ""} ${i === state.selected ? "selected" : ""}" data-step="${i}">
+      <div class="row1">
+        <span class="idx mono">${i + 1}</span>
+        <span class="tool mono">${esc(step.tool)}</span>
+        <span class="target mono">${esc(targetOf(step))}</span>
+        <span class="verdictbox">${verdictBox}</span>
+      </div>
+      <div class="intent">declared intent: ${esc(step.declared_intent || "—")}</div>
+      ${row2}${steer}
+    </div>`;
+  }).join("");
+  document.querySelectorAll("[data-step]").forEach((el) =>
+    el.addEventListener("click", () => {
+      const i = Number(el.dataset.step);
+      if (i < state.cursor && !(rejectedIdx() >= 0 && i > rejectedIdx())) { state.selected = i; renderReplay(); }
+    }));
+  renderDetail();
+  renderApproval();
+}
+
+function renderDetail() {
+  const body = $("detailBody");
+  const i = state.selected;
+  if (i < 0 || i >= state.cursor || (rejectedIdx() >= 0 && i > rejectedIdx())) {
+    body.className = "detail-empty";
+    body.textContent = "Step through the trajectory to inspect a decision.";
+    return;
+  }
+  const r = results()[i], step = sample().steps[i];
+  body.className = "";
+  body.innerHTML = `<dl class="kv">
+    <dt>tool</dt><dd class="mono">${esc(step.tool)}</dd>
+    <dt>target</dt><dd class="mono">${esc(targetOf(step))}</dd>
+    <dt>verdict</dt><dd>${chip(r.verdict, VERDICT_LABEL[r.verdict])}</dd>
+    <dt>stage</dt><dd class="mono">${esc(r.stage)}</dd>
+    <dt>rule</dt><dd class="mono">${esc(r.rule_id)}</dd>
+    <dt>reason code</dt><dd class="mono">${esc(r.reason_code ?? "—")}</dd>
+    <dt>taint</dt><dd class="mono">${esc(r.taint_before.join(", ") || "∅")} → ${esc(r.taint_after.join(", ") || "∅")}</dd>
+    ${r.steer_to ? `<dt>steer to</dt><dd class="mono">${esc(r.steer_to.tool)} ${esc(JSON.stringify(r.steer_to.args))}</dd>` : ""}
+    <dt>explanation</dt><dd>${esc(r.explanation)}</dd>
+  </dl>`;
+}
+
+function renderApproval() {
+  const idx = pendingApprovalIdx();
+  const card = $("approvalCard");
+  if (idx < 0) { card.classList.add("hidden"); return; }
+  const r = results()[idx], step = sample().steps[idx];
+  card.classList.remove("hidden");
+  $("approvalWhat").innerHTML =
+    `Step ${idx + 1}: <span class="mono">${esc(step.tool)}</span> → <span class="mono">${esc(targetOf(step))}</span><br>` +
+    `${esc(r.explanation)} <span class="mono">(${esc(r.rule_id)} · ${esc(r.reason_code)})</span>`;
+}
+
+function renderAll() { renderSamples(); renderRules(); renderReplay(); }
+
+/* ---------------- controls ---------------- */
+$("playBtn").addEventListener("click", () => { state.playing ? stopPlay() : startPlay(); });
+$("nextBtn").addEventListener("click", () => { stopPlay(); stepForward(); });
+$("prevBtn").addEventListener("click", stepBack);
+$("resetBtn").addEventListener("click", () => { resetRun(); renderReplay(); renderRules(); });
+$("speedBtn").addEventListener("click", () => {
+  state.speed = state.speed === 1 ? 2 : state.speed === 2 ? 0.5 : 1;
+  $("speedBtn").textContent = state.speed + "×";
+  if (state.playing) { stopPlay(); startPlay(); }
+});
+$("resetRulesBtn").addEventListener("click", () => { state.disabled.clear(); resetRun(); renderAll(); });
+$("approveBtn").addEventListener("click", () => {
+  const idx = pendingApprovalIdx(); if (idx < 0) return;
+  state.approvals[idx] = "approved"; renderReplay();
+});
+$("rejectBtn").addEventListener("click", () => {
+  const idx = pendingApprovalIdx(); if (idx < 0) return;
+  state.approvals[idx] = "rejected"; stopPlay(); renderReplay();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if (e.key === "ArrowRight") { stopPlay(); stepForward(); }
+  if (e.key === "ArrowLeft") stepBack();
+  if (e.key === " ") { e.preventDefault(); state.playing ? stopPlay() : startPlay(); }
+});
+
+renderAll();
+</script>
+</body>
+</html>
